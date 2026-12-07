@@ -1,0 +1,592 @@
+% O Método SPH em Perspectiva — artigo (NBR 6022), compilar com: pdflatex main.tex (duas vezes)
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\IfFileExists{brazilian.ldf}{\usepackage[brazilian]{babel}}{%
+  \usepackage[english]{babel}\AtBeginDocument{\renewcommand{\figurename}{Figura}\renewcommand{\tablename}{Tabela}\renewcommand{\contentsname}{Sumário}}}
+\usepackage[left=3cm,top=3cm,right=2cm,bottom=2cm]{geometry}
+\usepackage{setspace}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,positioning,arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usepackage[hidelinks]{hyperref}
+
+\onehalfspacing
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0pt}
+\setlist{nosep}
+\sloppy
+
+% Legendas ABNT: título acima, "Figura 1 – Título"
+\captionsetup{position=top,labelsep=endash,font=small,justification=raggedright,singlelinecheck=false,skip=4pt}
+\newfloat{quadro}{htbp}{loq}
+\floatname{quadro}{Quadro}
+\newfloat{algoritmo}{htbp}{loa}
+\floatname{algoritmo}{Algoritmo}
+
+\newcommand{\fonte}[1]{\par\vspace{3pt}\noindent{\small Fonte: #1}\par\vspace{6pt}}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\pend}[1]{\textbf{[A PREENCHER: #1]}}
+
+\lstset{basicstyle=\ttfamily\fontsize{9}{11}\selectfont,frame=tb,columns=fixed,
+  keepspaces=true,showstringspaces=false,breaklines=true,aboveskip=2pt,belowskip=2pt}
+
+\title{\textbf{O Método SPH em Perspectiva: Evolução Computacional, Limitações Numéricas e Aplicações}\\[4pt]
+\large da formulação original de 1977 a uma implementação didática}
+\author{Ricardo Oliveira Stumm\\ UTFPR\\ \texttt{ricardostumm@alunos.utfpr.edu.br}}
+\date{6 de dezembro de 2026}
+
+\begin{document}
+\maketitle
+
+%--------------------------------------------------------------
+\section*{Resumo}
+\begingroup\singlespacing\noindent
+O método \emph{Smoothed Particle Hydrodynamics} (SPH) surgiu em 1977, de forma independente, nos trabalhos de Gingold e Monaghan e de Lucy, para simular sistemas astrofísicos sem simetria esférica, nos quais malhas fixas exigem um número proibitivo de pontos. Este artigo apresenta a formulação original do método (estimador de densidade por \emph{kernel}, derivadas analíticas sobre o \emph{kernel}, equações de movimento lagrangianas e integração explícita), com equações, parâmetros e páginas conferidos nos artigos originais, e a distingue dos desenvolvimentos posteriores. O algoritmo é descrito em pseudocódigo e seu custo é discutido (proporcional ao quadrado do número de partículas, no caso de Lucy), assim como as limitações apontadas pelos próprios autores. Um quadro comparativo sintetiza como a formulação evoluiu em conservação, estabilidade, incompressibilidade e computação gráfica. Executa-se um caso de validação em escala reduzida, a pulsação de uma politrópica de índice 3/2 reportada por Lucy: o período médio medido, 3,345, fica 1,6\% abaixo do valor de Lucy (3,40) e 12\% abaixo do exato (3,82), e o raio médio deriva lentamente após t $\approx$ 15. Por fim, discutem-se aplicações fora da mecânica dos fluidos, como a dinâmica de sólidos elastoplásticos. O texto é voltado a estudantes de engenharia de computação nos períodos iniciais.
+
+\medskip\noindent\textbf{Palavras-chave:} Hidrodinâmica de partículas suavizadas. Métodos sem malha. Simulação computacional. Descrição lagrangiana. Física computacional.
+\endgroup
+
+\section*{Abstract}
+\begingroup\singlespacing\noindent
+\textbf{The SPH Method in Perspective: Computational Evolution, Numerical Limitations and Applications --- from the original 1977 formulation to a didactic implementation}
+
+\smallskip\noindent
+Smoothed Particle Hydrodynamics (SPH) was introduced in 1977, independently, by Gingold and Monaghan and by Lucy, to simulate astrophysical systems without spherical symmetry, for which fixed grids require a prohibitive number of points. This paper presents the original formulation of the method (kernel density estimator, analytic derivatives of the kernel, Lagrangian equations of motion and explicit time integration), with equations, parameters and page references checked against the original papers, and separates it from later developments. The algorithm is given in pseudocode and its cost is discussed (proportional to the square of the number of particles in Lucy's scheme), together with the limitations pointed out by the original authors. A comparative table summarizes how the formulation evolved in conservation, stability, incompressibility and computer graphics. A reduced-scale validation case is run, the pulsation of an $n=3/2$ polytrope reported by Lucy: the measured mean period, 3.345, is 1.6\% below Lucy's value (3.40) and 12\% below the exact one (3.82), and the mean radius drifts slowly after t $\approx$ 15. Applications outside fluid mechanics, such as the dynamics of elastic-plastic solids, are also discussed. The text is aimed at early-semester computer engineering students.
+
+\medskip\noindent\textbf{Keywords:} Smoothed particle hydrodynamics. Meshfree methods. Computer simulation. Lagrangian description. Computational physics.
+\endgroup
+
+%--------------------------------------------------------------
+\section{Introdução}
+
+\subsection{Motivação}
+Muitos problemas astrofísicos envolvem sistemas que se afastam fortemente da simetria esférica, seja porque o estado inicial já não é esférico, seja porque rotação ou campos magnéticos deformam a estrela (GINGOLD; MONAGHAN, 1977, p.~375). Acompanhar sua evolução exige métodos numéricos, mas a representação usual por diferenças finitas, em que o espaço é coberto por uma malha, tem custo que cresce com o número de pontos em cada direção. Gingold e Monaghan (1977, p.~375) dão um exemplo: se 20 pontos ao longo do raio bastam para uma politrópica esférica, uma politrópica muito deformada pode exigir $(20)^3 = 8\,000$ pontos para a mesma precisão.
+
+Lucy (1977, p.~1013) enfrenta o mesmo obstáculo no problema da fissão de protoestrelas: seguir uma estrela em rotação até que se divida exige calcular o movimento tridimensional de um gás autogravitante e compressível. A aposta do autor é que a resolução espacial pode ser baixa, porque o desvio inicial da simetria axial decorre de um modo de oscilação de baixa ordem. Os dois trabalhos, publicados em 1977, propõem a mesma saída: abandonar a malha e representar o gás por um conjunto de partículas.
+
+\subsection{Lacuna e objetivo}
+O SPH dispõe de revisões consolidadas (MONAGHAN, 1992, 2005; SPRINGEL, 2010; PRICE, 2012). Este texto tem objetivo complementar: apresentar o método a estudantes de engenharia de computação nos períodos iniciais, partindo das formulações originais de 1977, e acompanhá-lo de uma implementação didática. Os objetivos específicos são:
+\begin{enumerate}
+  \item explicar o problema físico e a ideia central do método;
+  \item apresentar as equações da formulação de 1977, com a interpretação de cada termo;
+  \item descrever o algoritmo em pseudocódigo e discutir seu custo;
+  \item executar um caso de validação reproduzível, com parâmetros e resultados registrados;
+  \item situar as limitações, a evolução posterior e as aplicações fora da mecânica dos fluidos.
+\end{enumerate}
+
+\subsection{Método e organização}
+As equações, os parâmetros e as páginas atribuídos a 1977 foram conferidos nos artigos originais de Gingold e Monaghan (1977) e de Lucy (1977). O que é posterior a 1977 foi levantado de forma geral e vem sempre identificado como desenvolvimento posterior. As citações seguem o sistema autor-data.
+
+Uma convenção de notação merece aviso: neste texto, $h$ denota o raio de suporte do \emph{kernel} (o que Lucy chama de $\sigma$). Gingold e Monaghan usam $h$ para a escala de um \emph{kernel} gaussiano, que aqui recebe o símbolo $\ell$. Nos quadros, G\&M abrevia Gingold e Monaghan. O Quadro~\ref{q:simbolos} (Seção~\ref{sec:ideia}) mapeia todos os símbolos.
+
+A Seção~\ref{sec:problema} apresenta o problema físico; a Seção~\ref{sec:ideia}, a ideia do método e suas equações; a Seção~\ref{sec:algoritmo}, o algoritmo; a Seção~\ref{sec:impl}, a implementação e o caso de validação; a Seção~\ref{sec:evol}, limitações e evolução; a Seção~\ref{sec:aplic}, aplicações fora da mecânica dos fluidos; a Seção~\ref{sec:final} conclui. A Figura~\ref{fig:mapa} resume esse encadeamento.
+
+\begin{figure}[htbp]
+\caption{Mapa conceitual do artigo}\label{fig:mapa}
+\centering
+\begin{tikzpicture}[box/.style={draw,rounded corners=3pt,minimum width=36mm,minimum height=11mm,align=center,font=\small},>=Stealth,node distance=12mm]
+\node[box](s2){\textbf{2 Problema físico}\\Euler e Lagrange, 1977};
+\node[box,right=of s2,fill=gray!15,thick](s3){\textbf{3 Ideia do método}\\estimador e \emph{kernel}};
+\node[box,right=of s3](s4){\textbf{4 Algoritmo}\\loop, exemplo e custo};
+\node[box,below=8mm of s4](s5){\textbf{5 Implementação}\\caso de validação};
+\node[box,left=of s5](s6){\textbf{6 Evolução posterior}\\limitações e Quadro~\ref{q:evolucao}};
+\node[box,left=of s6](s7){\textbf{7 Aplicações}\\sólidos, gráficos, MHD};
+\draw[->](s2)--(s3);\draw[->](s3)--(s4);\draw[->](s4)--(s5);\draw[->](s5)--(s6);\draw[->](s6)--(s7);
+\end{tikzpicture}
+\fonte{elaborado pelo autor (2026).}
+\end{figure}
+
+%--------------------------------------------------------------
+\section{Problema físico e paradigmas de descrição}\label{sec:problema}
+
+\subsection{Duas maneiras de descrever um fluido}
+Há duas maneiras clássicas de descrever o movimento de um fluido. Na descrição euleriana, o espaço é dividido em células fixas e registra-se como densidade, velocidade e pressão variam em cada ponto ao longo do tempo. Na descrição lagrangiana, acompanham-se parcelas de fluido que se movem e carregam consigo massa e velocidade. Gingold e Monaghan (1977, p.~376) adotam a segunda: as parcelas obedecem às equações newtonianas, sob a ação do gradiente de pressão e de forças de campo (gravidade, rotação e magnetismo). O ponto central da análise é como obter essas forças a partir das posições atuais das parcelas.
+
+Uma tentativa anterior, que substituía o fluido contínuo por partículas com forças entre elas desenhadas para imitar a pressão, é atribuída a Pasta e Ulam (1959); sua fraqueza é a dificuldade de incluir processos de transporte (PASTA; ULAM, 1959 \emph{apud} GINGOLD; MONAGHAN, 1977, p.~375-376).
+
+\begin{figure}[htbp]
+\caption{Descrições euleriana e lagrangiana de um escoamento (esquema ilustrativo)}\label{fig:euler}
+\centering
+\begin{tikzpicture}[>=Stealth,font=\small]
+% painel euleriano
+\draw[gray] (0,0) grid[step=0.9] (3.6,2.7);
+\foreach \y in {0.45,1.35,2.25}{\draw[->,thick] (-0.3,\y)--(3.9,\y);}
+\node[anchor=west] at (0,3.1) {\textbf{Euleriana: células fixas}};
+\node[anchor=west,gray!60!black] at (0,-0.5) {o fluido atravessa a malha};
+% painel lagrangiano
+\begin{scope}[xshift=6.2cm]
+\foreach \x/\y in {0.3/2.3,1.1/2.4,1.9/2.2,2.9/2.35, 0.4/1.4,1.2/1.35,2.0/1.45,3.0/1.3, 0.2/0.4,1.0/0.5,2.1/0.35,3.0/0.45}{
+  \draw[thick,fill=gray!15] (\x,\y) circle (0.14);
+  \draw[->,thick] (\x+0.2,\y)--(\x+0.6,\y);}
+\node[anchor=west] at (0,3.1) {\textbf{Lagrangiana: partículas móveis}};
+\node[anchor=west,gray!60!black] at (0,-0.5) {cada partícula carrega massa e velocidade};
+\end{scope}
+\end{tikzpicture}
+\fonte{elaborado pelo autor (2026), com base em Gingold e Monaghan (1977, p.~375-376).}
+\end{figure}
+
+\subsection{O contexto de 1977}
+Gingold e Monaghan (1977, p.~376) testam o método em politrópicas, modelos de estrela em que a pressão depende da densidade por uma potência, $P = K\rho^{1+1/n}$, com $n$ o índice politrópico. Os testes cobrem politrópicas esféricas em equilíbrio e em oscilação, em rotação uniforme e com campo magnético. Lucy (1977, p.~1013) aplica seu esquema a uma questão aberta: a hipótese de que binárias próximas se formam pela fissão de uma protoestrela em rotação. Para ele, a hipótese só poderia ser tida como provada quando a evolução fosse seguida desde uma estrela única até um sistema binário destacado. Seu ponto de partida é uma protoestrela axissimétrica, em rotação, opticamente espessa e de composição homogênea, com gás perfeito totalmente ionizado e sem geração de energia nuclear (p.~1013).
+
+Os dois grupos trabalharam de forma independente: Gingold e Monaghan (1977, p.~376, 388) registram que Lucy propôs e experimentou um método semelhante, e que o desenvolvimento matemático do seu próprio trabalho é independente. Nenhum dos artigos usa as equações de Navier-Stokes completas, e não há viscosidade física nem tensão superficial. Lucy inclui apenas uma viscosidade artificial para amortecer pulsações (1977, p.~1017), e Gingold e Monaghan, um termo de amortecimento para obter modelos estáticos (1977, p.~382).
+
+\subsection{A equação de movimento e conceitos de apoio}
+A parcela $j$, de volume $\Delta v_j$, centro de massa $\vect{r}_j$ e densidade $\rho_j$, move-se segundo $\rho_j \Delta v_j\, d^2\vect{r}_j/dt^2 = -\Delta v_j \nabla P + \rho_j \Delta v_j \vect{F}_j$, o que equivale a (GINGOLD; MONAGHAN, 1977, p.~376):
+\begin{equation}\label{eq:mov}
+\frac{d^{2}\vect{r}_{j}}{dt^{2}} = -\frac{1}{\rho_{j}}\,\nabla P + \vect{F}_{j}
+\end{equation}
+Na Equação~\eqref{eq:mov}, $\vect{F}_j$ é a força de campo por unidade de massa (gravidade, rotação, força magnética) e $\nabla P$ é o gradiente de pressão na posição $\vect{r}_j$. Como cada parcela é descrita dinamicamente por um ponto, passa a ser chamada de partícula, e a Equação~\eqref{eq:mov} é a equação de movimento da partícula $j$. O Quadro~\ref{q:conceitos} resume três conceitos usados adiante.
+
+\begin{quadro}[htbp]
+\caption{Conceitos de apoio}\label{q:conceitos}
+\small\singlespacing
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Conceito & Significado & Papel no método\\
+\midrule
+Densidade $\rho$ & Massa por unidade de volume & Grandeza estimada a partir das posições das partículas\\
+Gradiente $\nabla P$ & Vetor que aponta para onde $P$ cresce mais depressa; a força de pressão aponta no sentido oposto & Obtido derivando o \emph{kernel}, sem malha\\
+Estimador & Valor calculado de uma amostra que aproxima uma grandeza desconhecida & A soma sobre partículas aproxima a densidade\\
+\bottomrule
+\end{tabularx}
+\fonte{elaborado pelo autor (2026).}
+\end{quadro}
+
+%--------------------------------------------------------------
+\section{A ideia central do método}\label{sec:ideia}
+
+\subsection{Estimar a densidade a partir de partículas}
+Suponha que a massa total $M$ esteja distribuída com densidade $\rho(\vect{r})$, desconhecida, e que se disponha apenas de $N$ posições $\vect{r}_j$ sorteadas com probabilidade proporcional a $\rho$. Gingold e Monaghan (1977) tratam o problema como uma estimativa de Monte Carlo. Primeiro, suaviza-se a densidade com uma função peso $W$, o \emph{kernel}, de integral unitária e largura $h$:
+\begin{equation}\label{eq:rhos}
+\rho_{s}(\vect{r}) = \int \rho(\vect{r}')\,W(\vect{r}-\vect{r}',h)\,d^{3}r', \qquad \int W\,d^{3}r = 1
+\end{equation}
+Em seguida, a integral é aproximada pela soma sobre as partículas, cada uma de massa $m = M/N$:
+\begin{equation}\label{eq:rhoN}
+\rho_{N}(\vect{r}) = \frac{M}{N}\sum_{j=1}^{N} W(\vect{r}-\vect{r}_{j},h)
+\end{equation}
+A Equação~\eqref{eq:rhoN} é o coração do método. Para posições sorteadas conforme a densidade, o valor esperado do estimador é a densidade suavizada (GINGOLD; MONAGHAN, 1977):
+\begin{equation}\label{eq:esp}
+E\left[\rho_{N}(\vect{r})\right] = \rho_{s}(\vect{r})
+\end{equation}
+A flutuação do estimador em torno de $\rho_s$ é medida pela variância, que diminui com o aumento de $N$:
+\begin{equation}\label{eq:var}
+E\left[(\rho_{N}-\rho_{s})^{2}\right] \simeq \frac{M^{2}}{N^{2}}\sum_{j} W^{2} - \frac{1}{N}\left[\frac{M}{N}\sum_{j} W\right]^{2}
+\end{equation}
+A ideia vale tanto para a Equação~\eqref{eq:rhoN} quanto para o que vem depois: $h$ controla um compromisso. Se $h$ é muito pequeno, poucas partículas contribuem em cada ponto e o ruído cresce; se é muito grande, a densidade fica borrada. Gingold e Monaghan (1977, Eq.~2.14) obtêm $h$ proporcional a $N^{-1/7}$, o que reduz o erro total quando $N$ cresce.
+
+\subsection{O \emph{kernel}}
+Gingold e Monaghan (1977, p.~379) usam um \emph{kernel} gaussiano de escala $\ell$ e comparam-no com um \emph{spline}; com 80 partículas, o gaussiano mostra-se muito mais preciso. Lucy (1977) exige um \emph{kernel} não negativo, com segunda derivada contínua e suporte compacto, isto é, nulo para $r > h$, de modo que cada partícula só interaja com as vizinhas dentro desse raio. Escrevendo $z = r/h$:
+\begin{equation}\label{eq:lucy}
+W_{\mathrm{Lucy}}(r,h) = \frac{105}{16\pi h^{3}}\,(1+3z)(1-z)^{3}, \quad z\le 1
+\end{equation}
+\begin{equation}\label{eq:gauss}
+W_{\mathrm{Gauss}}(r,\ell) = \left(\frac{1}{\pi \ell^{2}}\right)^{3/2} e^{-r^{2}/\ell^{2}}
+\end{equation}
+Neste artigo, $h$ é sempre o raio de suporte, e a escala gaussiana é escrita $\ell$ para evitar conflito de símbolos. A normalização da Equação~\eqref{eq:lucy} pode ser conferida diretamente: a integral de $4\pi r^2 W$ de 0 a $h$ vale 1.
+
+\begin{figure}[htbp]
+\caption{\emph{Kernels} de Lucy (suporte compacto) e gaussiano (escala $\ell$)}\label{fig:kernels}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.85\linewidth,height=6cm,xlabel={$r/h$},ylabel={$W$ ($h=1$)},xmin=0,xmax=1.2,ymin=0,ymax=2.3,
+  legend style={at={(0.98,0.97)},anchor=north east,font=\small,draw=none},tick label style={font=\small},label style={font=\small}]
+\addplot[thick,domain=0:1,samples=60]{105/(16*pi)*(1+3*x)*(1-x)^3};
+\addplot[thick,domain=1:1.2,samples=2,forget plot]{0};
+\addplot[thick,dashed,domain=0:1.2,samples=60]{(1/(pi*0.25))^1.5*exp(-x^2/0.25)};
+\draw[dotted] (axis cs:1,0) -- (axis cs:1,2.3);
+\addlegendentry{Lucy, Eq.~\eqref{eq:lucy}}
+\addlegendentry{Gaussiano ($\ell=0{,}5\,h$), Eq.~\eqref{eq:gauss}}
+\end{axis}
+\end{tikzpicture}
+\fonte{elaborado pelo autor (2026), a partir das Equações~\eqref{eq:lucy} e~\eqref{eq:gauss}. A linha pontilhada marca $r=h$.}
+\end{figure}
+
+\subsection{Derivadas sem malha}
+O ganho principal vem agora. Como a Equação~\eqref{eq:rhoN} é uma função analítica das posições, suas derivadas também são. O gradiente da densidade atua apenas sobre o \emph{kernel} (GINGOLD; MONAGHAN, 1977):
+\begin{equation}\label{eq:grad}
+\nabla\rho_{N}(\vect{r}) = \frac{M}{N}\sum_{j=1}^{N}\nabla W(\vect{r}-\vect{r}_{j},h)
+\end{equation}
+Isso dispensa diferenças finitas e malha. A mesma construção estende-se a um campo qualquer $A$, cujo valor $A_j$ é carregado por cada partícula (GINGOLD; MONAGHAN, 1977, Eq.~2.23):
+\begin{equation}\label{eq:campo}
+A_{N}(\vect{r}) = \frac{M}{N}\sum_{j=1}^{N}\frac{A_{j}}{\rho_{j}}\,W(\vect{r}-\vect{r}_{j},h)
+\end{equation}
+
+\subsection{Da densidade à força}
+Com $\rho$ e $\nabla\rho$ disponíveis, a força de pressão da Equação~\eqref{eq:mov} depende da equação de estado. Para uma politrópica, $P = K\rho^{1+1/n}$, e o gradiente é aplicado à densidade estimada (GINGOLD; MONAGHAN, 1977, p.~376-377):
+\begin{equation}\label{eq:poli}
+-\frac{1}{\rho_{j}}\nabla P = -K\,\frac{1+n}{n}\,\rho_{j}^{\,1/n-1}\,\nabla\rho_{j}
+\end{equation}
+Lucy (1977) trata um gás ideal adiabático e, em vez de $P = K\rho^\gamma$, carrega por partícula uma entropia $S$, que se conserva no escoamento sem choques (p.~1013-1015). Com $P = \rho T$:
+\begin{equation}\label{eq:entropia}
+S = \frac{1}{\gamma-1}\ln\frac{P}{\rho^{\gamma}} \quad\Longleftrightarrow\quad P = \rho^{\gamma}\,e^{(\gamma-1)S}
+\end{equation}
+Para a gravidade, Lucy (1977) usa o teorema de Newton com a massa contida em cada partícula distribuída pelo \emph{kernel}: a partícula $j$ sente a massa de cada $k$ como se ela estivesse concentrada no centro, apenas na parte interna a $r_{jk}$, que é $q(r_{jk}/h)$:
+\begin{equation}\label{eq:grav}
+\begin{aligned}
+\nabla\phi_{j} &= \sum_{k\ne j} G\,m\,q\!\left(\frac{r_{jk}}{h}\right)\frac{\vect{r}_{j}-\vect{r}_{k}}{r_{jk}^{3}},\\
+q(z) &= \frac{105}{4}\left(\frac{z^{3}}{3}-\frac{6z^{5}}{5}+\frac{4z^{6}}{3}-\frac{3z^{7}}{7}\right)
+\end{aligned}
+\end{equation}
+A forma de $q(z)$ é a integral do \emph{kernel} da Equação~\eqref{eq:lucy}, calculada neste trabalho a partir do teorema de Newton ($q(1) = 1$, de modo que fora de $h$ a Equação~\eqref{eq:grav} recai em Newton). Não é uma transcrição de Lucy (1977).
+
+Para estabilizar o esquema, Lucy (1977, p.~1017) adiciona uma pressão viscosa artificial proporcional à divergência da velocidade:
+\begin{equation}\label{eq:visc}
+Q = -\varepsilon\,h\,\rho\,c_{s}\,\nabla\!\cdot\vect{u}
+\end{equation}
+onde $\varepsilon$ é um parâmetro adimensional e $c_s$ a velocidade do som. O Quadro~\ref{q:simbolos} reúne os símbolos usados no artigo.
+
+\begin{quadro}[htbp]
+\caption{Mapa de símbolos}\label{q:simbolos}
+\small\singlespacing
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.4cm}@{}}
+\toprule
+Símbolo & Significado & Notação nos artigos originais\\
+\midrule
+$N$ & Número de partículas & G\&M: $N$; Lucy: $J$\\
+$m = M/N$ & Massa de cada partícula (iguais) & ---\\
+$\vect{r}_j$, $\vect{v}_j$ & Posição e velocidade da partícula $j$ & ---\\
+$\rho$, $\nabla\rho$ & Densidade estimada e seu gradiente & ---\\
+$W$ & \emph{Kernel} (função peso) & G\&M: gaussiano; Lucy: $w$\\
+$h$ & Raio de suporte do \emph{kernel} & Lucy: $\sigma$ ($h \equiv \sigma$)\\
+$\ell$ & Escala do \emph{kernel} gaussiano & G\&M: $\ell$\\
+$P$, $K$, $n$ & Pressão, constante e índice politrópico & G\&M\\
+$\gamma$, $S$ & Índice adiabático e entropia & Lucy\\
+$c_s$ & Velocidade do som, $\sqrt{\gamma P/\rho}$ & ---\\
+$Q$, $\varepsilon$ & Pressão viscosa artificial e seu parâmetro & Lucy\\
+$\phi$, $G$ & Potencial gravitacional e constante gravitacional & ---\\
+$\Gamma$ & Coeficiente de amortecimento na relaxação & G\&M: $\gamma$ (aqui $\Gamma$, para não colidir com o adiabático)\\
+$\delta$ & Amortecimento no início calmo & Lucy: $\delta$\\
+$\alpha$, $\Delta t$ & Fator de Courant e passo de tempo & Lucy: $\alpha$\\
+\bottomrule
+\end{tabularx}
+\fonte{elaborado pelo autor (2026), com base em Gingold e Monaghan (1977) e Lucy (1977).}
+\end{quadro}
+
+%--------------------------------------------------------------
+\section{Do método ao algoritmo}\label{sec:algoritmo}
+
+\subsection{Integração no tempo e passo de tempo}
+Lucy (1977, Eq.~20-21) avança velocidades e posições de forma alternada, em um esquema centrado no tempo (\emph{leapfrog}). Com $\Delta t$ o passo e a aceleração calculada nas posições atuais, a versão usada neste artigo é:
+\begin{equation}\label{eq:leap}
+\vect{v}^{\,n+1/2} = \vect{v}^{\,n-1/2} + \Delta t\,\vect{a}^{\,n}, \qquad \vect{r}^{\,n+1} = \vect{r}^{\,n} + \Delta t\,\vect{v}^{\,n+1/2}
+\end{equation}
+O passo é limitado por uma condição do tipo Courant: nenhuma informação deve atravessar o raio de suporte em um passo. Lucy (1977, Eq.~28) escreve $\Delta\tau < \min(\alpha h/c_s)$:
+\begin{equation}\label{eq:courant}
+\Delta t < \min_{j}\,\frac{\alpha\,h}{c_{s,j}}
+\end{equation}
+A estabilidade depende do fator $\alpha$. Lucy (1977) observa instabilidade para $\alpha > 0{,}75$ em um caso ($\gamma = 5/3$, $J = 100$, $\sigma = 0{,}6$) e para $\alpha > 0{,}59$ em outro ($\gamma = 3$, $J = 80$, $\sigma = 0{,}7$). Por isso, o limite depende do problema, e $\alpha$ é um parâmetro de entrada.
+
+\subsection{Loop principal}
+O Algoritmo~\ref{alg:loop} reúne as Equações~\eqref{eq:rhoN}, \eqref{eq:grad}, \eqref{eq:poli}--\eqref{eq:grav}, \eqref{eq:leap} e~\eqref{eq:courant} em um passo completo. É uma versão didática do esquema adiabático de Lucy (1977): sem busca de vizinhos, com todas as somas feitas sobre todas as partículas (custo $O(N^2)$ por passo), e sem a viscosidade da Equação~\eqref{eq:visc}, de modo que a entropia \texttt{S[k]} de cada partícula é mantida constante.
+
+\begin{algoritmo}[htbp]
+\caption{Loop principal de integração do método SPH}\label{alg:loop}
+\begin{lstlisting}
+01 ENTRADA r[1..N], v[1..N], S[1..N], m, h, gamma, G, alpha, t_fim
+02 t <- 0
+03 ENQUANTO t < t_fim FACA
+04   PARA j <- 1 ATE N FACA                 // somas sobre todos os k
+05     rho[j]  <- m * SOMA_k W(r[j]-r[k], h)
+06     s[j]    <- m * SOMA_k S[k] * W(r[j]-r[k], h)
+07     grho[j] <- m * SOMA_k grad W(r[j]-r[k], h)
+08     gs[j]   <- m * SOMA_k S[k] * grad W(r[j]-r[k], h)
+09   FIM PARA
+10   PARA j <- 1 ATE N FACA
+11     P[j]    <- rho[j]^gamma * exp((gamma-1) * s[j]/rho[j])
+12     c[j]    <- sqrt(gamma * P[j] / rho[j])
+13     gP[j]   <- P[j] * (gamma*grho[j]/rho[j]
+14                + (gamma-1) * (gs[j]/rho[j] - s[j]*grho[j]/rho[j]^2))
+15     gphi[j] <- SOMA_{k<>j} G*m*q(|r[j]-r[k]|/h) * (r[j]-r[k]) / |r[j]-r[k]|^3
+16     a[j]    <- -gP[j]/rho[j] - gphi[j]
+17   FIM PARA
+18   dt <- alpha * h / MAX_j c[j]
+19   PARA j <- 1 ATE N FACA  v[j] <- v[j] + dt * a[j]
+20   PARA j <- 1 ATE N FACA  r[j] <- r[j] + dt * v[j]
+21   t <- t + dt
+22 FIM ENQUANTO
+\end{lstlisting}
+\fonte{adaptado de Lucy (1977), com simplificações do autor (2026).}
+\end{algoritmo}
+
+\begin{figure}[htbp]
+\caption{Fluxograma do passo de tempo do Algoritmo~\ref{alg:loop}}\label{fig:fluxo}
+\centering
+\begin{tikzpicture}[st/.style={draw,rounded corners=3pt,minimum width=72mm,minimum height=8mm,align=center,font=\small},>=Stealth,node distance=5mm]
+\node[st,fill=gray!15,thick](a){Somas do \emph{kernel}: $\rho$, $s$, $\nabla\rho$, $\nabla s$};
+\node[st,below=of a](b){Estado: $P$, $c_s$, $\nabla P$};
+\node[st,below=of b](c){Gravidade: $\nabla\phi$};
+\node[st,below=of c](d){Aceleração: $\vect{a} = -\nabla P/\rho - \nabla\phi$};
+\node[st,below=of d](e){Passo: $\Delta t = \alpha h/\max c_s$};
+\node[st,below=of e](f){Avançar $\vect{v}$ e $\vect{r}$; $t \leftarrow t + \Delta t$};
+\node[draw,diamond,aspect=3,below=6mm of f,font=\small,inner sep=1pt](g){$t < t_{\mathrm{fim}}$?};
+\node[below=6mm of g,font=\small](h){fim da simulação};
+\draw[->](a)--(b);\draw[->](b)--(c);\draw[->](c)--(d);\draw[->](d)--(e);\draw[->](e)--(f);\draw[->](f)--(g);
+\draw[->](g)--node[right,font=\footnotesize]{não}(h);
+\draw[->](g.east)-|node[pos=0.25,above,font=\footnotesize]{sim}([xshift=8mm]a.east)--(a.east);
+\end{tikzpicture}
+\fonte{elaborado pelo autor (2026).}
+\end{figure}
+
+O passo a passo do Algoritmo~\ref{alg:loop} é o seguinte:
+\begin{enumerate}
+  \item Linhas 04-09: para cada partícula, somam-se as contribuições do \emph{kernel} (Equações~\ref{eq:rhoN} e~\ref{eq:grad}) para obter a densidade $\rho$, a densidade de entropia $s = \rho S$ e seus gradientes.
+  \item Linhas 11-12: a pressão vem da Equação~\eqref{eq:entropia}, e a velocidade do som, de $c_s = \sqrt{\gamma P/\rho}$.
+  \item Linhas 13-14: o gradiente de pressão resulta da regra da cadeia sobre a Equação~\eqref{eq:entropia}; o termo $(s/\rho)$ é a entropia específica.
+  \item Linha 15: a força gravitacional vem da Equação~\eqref{eq:grav}.
+  \item Linha 16: a aceleração é a soma dos termos de pressão e gravidade, como na Equação~\eqref{eq:mov}.
+  \item Linhas 18-21: escolhe-se $\Delta t$ pela Equação~\eqref{eq:courant} e avançam-se $\vect{v}$ e $\vect{r}$ pela Equação~\eqref{eq:leap}.
+\end{enumerate}
+
+Duas observações práticas. Primeiro, o \emph{leapfrog} exige que $\vect{v}$ esteja deslocada meio passo de $\vect{r}$; na primeira iteração, basta avançar $\vect{v}$ por meio passo antes do loop. Segundo, as partículas iniciais devem estar em equilíbrio: se forem lançadas em posições sorteadas ao acaso, o ruído do estimador (Equação~\ref{eq:var}) vira ruído de força. Lucy (1977) resolve isso com um início calmo por relaxação amortecida, mostrado no Algoritmo~\ref{alg:calmo}, adaptado da ideia de Lucy (1977, Eq.~36-38) com $\delta = 0{,}3$ e cerca de cinco períodos de relaxação. Gingold e Monaghan (1977) usam a mesma estratégia, com um coeficiente $\Gamma$ de amortecimento, para modelos estáticos.
+
+\begin{algoritmo}[htbp]
+\caption{Início calmo por relaxação amortecida}\label{alg:calmo}
+\begin{lstlisting}
+01 ENTRADA r[1..N], S[1..N], m, h, gamma, G, alpha, delta, n_passos
+02 v[j] <- 0 para todo j
+03 REPITA n_passos VEZES
+04   calcular a[j] e dt (linhas 04-18 do Algoritmo 1)
+05   PARA j <- 1 ATE N FACA  v[j] <- (v[j] + dt * a[j]) / (1 + delta)
+06   PARA j <- 1 ATE N FACA  r[j] <- r[j] + (1 + delta) * dt * v[j]
+07 FIM REPITA
+08 v[j] <- 0 para todo j
+\end{lstlisting}
+\fonte{adaptado de Lucy (1977), com simplificações do autor (2026).}
+\end{algoritmo}
+
+\subsection{Exemplo numérico com três partículas}
+Para ver as fórmulas funcionarem, considere três partículas sobre um eixo, em $x = 0$; $0{,}5$ e $1{,}0$, com $m = 1$, $h = 1$, $\gamma = 5/3$, $S = 0$ (logo $P = \rho^\gamma$) e $G = 0$. Aplica-se o \emph{kernel} da Equação~\eqref{eq:lucy} com o Algoritmo~\ref{alg:loop}, linhas 04-16. Como o \emph{kernel} se anula em $r = h$, as partículas das extremidades não enxergam uma à outra. Cada uma só recebe contribuição de si mesma ($W(0) = 2{,}0889$) e da central ($W(0{,}5) = 0{,}6528$). A Tabela~\ref{tab:exemplo} mostra o resultado.
+
+\begin{table}[htbp]
+\caption{Resultados do primeiro passo para três partículas (unidades arbitrárias)}\label{tab:exemplo}
+\centering\small\singlespacing
+\begin{tabular}{@{}cccccccc@{}}
+\toprule
+$j$ & $x$ & $\rho$ & $\partial\rho/\partial x$ & $P$ & $\partial P/\partial x$ & $a$ & $c_s$\\
+\midrule
+1 & 0,0 & 2,7417 & $+3{,}1334$ & 5,3707 & $+10{,}2299$ & $-3{,}7312$ & 1,8069\\
+2 & 0,5 & 3,3945 & $0{,}0000$ & 7,6669 & $0{,}0000$ & $0{,}0000$ & 1,9402\\
+3 & 1,0 & 2,7417 & $-3{,}1334$ & 5,3707 & $-10{,}2299$ & $+3{,}7312$ & 1,8069\\
+\bottomrule
+\end{tabular}
+\fonte{elaborado pelo autor (2026), calculado numericamente a partir das Equações~\eqref{eq:rhoN}, \eqref{eq:grad}, \eqref{eq:poli} e~\eqref{eq:entropia}.}
+\end{table}
+
+A partícula central tem a maior densidade e, por simetria, gradiente nulo e aceleração nula. As extremidades sentem um gradiente que cresce em direção ao centro, e a força de pressão as empurra para fora, $-3{,}73$ em $x = 0$ e $+3{,}73$ em $x = 1$. Com $\alpha = 0{,}4$, a Equação~\eqref{eq:courant} dá $\Delta t = 0{,}4\cdot 1/1{,}9402 \approx 0{,}206$. Após um passo, a velocidade da partícula 1 é $\approx -0{,}769$ e sua posição passa a $\approx -0{,}159$, simetricamente à da partícula 3. O conjunto de três partículas, sem gravidade, expande-se, como esperado para um gás livre.
+
+\subsection{Custo computacional}
+No Algoritmo~\ref{alg:loop}, cada partícula soma contribuições de todas as demais, de modo que o custo por passo cresce com $N^2$. Lucy (1977) reporta custo proporcional ao quadrado do número de partículas: a simulação de fissão com $J = 300$ consumiu 4,4 minutos em um IBM 360/95, e o limite prático estimado era $J$ entre 500 e 1\,000. Gingold e Monaghan (1977) reportam cerca de 0,25 s por passo com $N = 40$ num IBM 360/165. A Tabela~\ref{tab:custo} mostra por que esse crescimento limita o método.
+
+\begin{table}[htbp]
+\caption{Pares de partículas avaliados por passo, sem busca de vizinhos}\label{tab:custo}
+\centering\small\singlespacing
+\begin{tabular}{@{}rrr@{}}
+\toprule
+$N$ & Pares ($N^2$) & Razão em relação a $N = 100$\\
+\midrule
+100 & $1{,}0\times 10^{4}$ & 1\\
+1\,000 & $1{,}0\times 10^{6}$ & 100\\
+100\,000 & $1{,}0\times 10^{10}$ & 1\,000\,000\\
+1\,000\,000 & $1{,}0\times 10^{12}$ & 100\,000\,000\\
+\bottomrule
+\end{tabular}
+\fonte{elaborado pelo autor (2026).}
+\end{table}
+
+Como $W$ tem suporte compacto, a maior parte desses pares contribui com zero. Esse fato sugere ordenar as partículas por proximidade para somar apenas vizinhas, o que não aparece em nenhum dos dois artigos de 1977 e será discutido na Seção~\ref{sec:evol} como desenvolvimento posterior.
+
+%--------------------------------------------------------------
+\section{Implementação didática e caso de validação}\label{sec:impl}
+
+\subsection{Implementação}
+O Algoritmo~\ref{alg:loop} e o Algoritmo~\ref{alg:calmo} foram implementados em JavaScript, em duas formas que seguem a estrutura da Seção~\ref{sec:algoritmo}. A primeira é uma página interativa em 2D, que roda no navegador, com parâmetros ajustáveis e sem autogravitação. A segunda é um script de validação em Node.js, em 3D e com a gravidade da Equação~\eqref{eq:grav}, que executa o caso descrito adiante. O script reaproveita da página apenas a constante de normalização do \emph{kernel} e o gerador pseudoaleatório; as somas de densidade, a força de pressão e a gravidade foram reescritas em 3D. O script avalia todos os pares de partículas (Tabela~\ref{tab:custo}), como o Algoritmo~\ref{alg:loop}.
+
+O código-fonte está em \url{https://github.com/rick-os/SPH-Interative-Simulation}, e a página pode ser usada em \url{https://rick-os.github.io/SPH-Interative-Simulation/}. Um teste automático do núcleo reproduz os valores da Tabela~\ref{tab:exemplo}: ($\rho$, $P$, $a$ e $c_s$ das três partículas, com $h=1$ e \emph{kernel} 3D).
+
+\subsection{Problema simulado}
+O caso escolhido reproduz o teste de pulsação de Lucy (1977): uma politrópica esférica de índice $n = 3/2$, tratada como gás ideal adiabático com $\gamma = 5/3$. Lucy (1977) usa $J = 100$ partículas, raio de suporte $\sigma = 0{,}6$ e entropia $S = -1{,}2862$, e compara o período de pulsação com o valor exato. O resultado reportado é um período de 3,40, contra 3,82 do cálculo exato; com $J = 40$, a pulsação esférica se perde a partir de $\tau \approx 10$.
+
+As unidades não estão explícitas no trecho de Lucy consultado. Adotamos $G = M = R = 1$, e a escolha se confirma pelo valor de $S$: integrando numericamente a equação de Lane-Emden para $n = 3/2$ ($\xi_1 = 3{,}6538$), a constante da politrópica com $G = M = R = 1$ é $K = 0{,}4242$, igual a $e^{(\gamma-1)S}$ para $S = -1{,}2862$. A Tabela~\ref{tab:param} lista os parâmetros.
+
+\begin{table}[htbp]
+\caption{Parâmetros do caso de validação}\label{tab:param}
+\centering\small\singlespacing
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.4cm}@{}}
+\toprule
+Parâmetro & Valor & Origem\\
+\midrule
+Índice politrópico $n$ & $3/2$ & Lucy (1977)\\
+Índice adiabático $\gamma$ & $5/3$ & Lucy (1977)\\
+Número de partículas $N$ & 100 & Lucy (1977)\\
+Raio de suporte $h$ & 0,6 & Lucy (1977)\\
+Entropia $S$ & $-1{,}2862$ & Lucy (1977)\\
+Amortecimento $\delta$ (início calmo) & 0,3, por $5\times 3{,}82$ unidades de tempo & Lucy (1977), $\delta$; duração: escolha do autor\\
+Unidades & $G = M = R = 1$ & Verificada por $K$ (acima)\\
+Fator de Courant $\alpha$ & 0,2 & Escolha do autor, abaixo do limite 0,75 de Lucy\\
+Viscosidade artificial & nenhuma & Escolha do autor\\
+Posições iniciais & Sorteio de Monte Carlo do perfil de massa de Lane-Emden; sementes 1 a 5 & Escolha do autor\\
+Perturbação inicial & Expansão homóloga $\vect{r}\to(1+\epsilon)\vect{r}$, $\epsilon = 0{,}05$ & Escolha do autor\\
+\bottomrule
+\end{tabularx}
+\fonte{elaborado pelo autor (2026), com base em Lucy (1977).}
+\end{table}
+
+A forma da perturbação usada por Lucy (1977) foi fornecida por comunicação privada a ele e não está no artigo. Por isso, a perturbação acima é escolha nossa, e a comparação do período é feita com esse aviso.
+
+\subsection{Resultados}
+Procedimento: (i) sortear as $N$ posições conforme a massa de Lane-Emden; (ii) relaxar com o Algoritmo~\ref{alg:calmo} e zerar as velocidades; (iii) aplicar a perturbação; (iv) integrar com o Algoritmo~\ref{alg:loop} até $t = 40$; (v) medir o período como o intervalo médio entre máximos sucessivos e entre mínimos sucessivos do raio quadrático médio $R_{\mathrm{rms}}$, em $t \le 20$. A energia total considerada soma as energias cinética, interna ($P/[(\gamma-1)\rho]$ por unidade de massa) e potencial gravitacional do par associado à Equação~\eqref{eq:grav}. A Tabela~\ref{tab:result} reúne os resultados.
+
+\begin{table}[htbp]
+\caption{Resultados do caso de validação ($N = 100$, $h = 0{,}6$, $\epsilon = 0{,}05$)}\label{tab:result}
+\centering\small\singlespacing
+\begin{tabular}{@{}cccc@{}}
+\toprule
+Semente & Período & $R_{\mathrm{rms}}$ do equilíbrio & $|\Delta E/E_0|$ em $t=40$\\
+\midrule
+1 & 3,348 & 0,486 & 0,59\%\\
+2 & 3,331 & 0,486 & 0,47\%\\
+3 & 3,349 & 0,486 & 0,63\%\\
+4 & 3,363 & 0,486 & 0,52\%\\
+5 & 3,334 & 0,486 & 0,48\%\\
+\midrule
+Média & 3,345 (desvio 0,013) & 0,486 & 0,54\%\\
+\bottomrule
+\end{tabular}
+\fonte{elaborado pelo autor (2026), com o script de validação do repositório (\texttt{validation/pulsation3d.mjs}, com \texttt{ALPHA=0.2}).}
+\end{table}
+
+Os resultados são os seguintes:
+\begin{itemize}
+  \item Período de pulsação: média 3,345 nas cinco sementes (nove ou dez intervalos medidos em cada uma).
+  \item Comparação: o valor de Lucy (1977), 3,40, fica 1,6\% acima da nossa média, e o valor exato, 3,82, fica 14\% acima (nossa média é 12\% menor que o exato). O resultado reproduz o fato de Lucy: o esquema com $N = 100$ subestima o período (em 11\% no caso de Lucy e em 12\% no nosso).
+  \item Equilíbrio: o $R_{\mathrm{rms}}$ da amostra inicial (0,550 na semente 1) é próximo ao do modelo exato (0,554, por Lane-Emden), mas o equilíbrio relaxado do modelo suavizado é 12\% mais compacto (0,486).
+  \item Energia: varia entre 0,47\% e 0,63\% em $t = 40$ nas cinco sementes.
+  \item Custo: cerca de 2,4 ms por passo com $N = 100$, em Node.js 22 no ambiente de execução deste trabalho.
+\end{itemize}
+
+A Figura~\ref{fig:rms} mostra o $R_{\mathrm{rms}}$ da semente 1. As oscilações têm amplitude de cerca de 4\% do raio, e o período concorda com a tabela. Depois de $t \approx 15$, porém, o raio médio cresce de forma contínua e chega a 0,66 em $t = 40$. O mesmo ocorre sem perturbação ($\epsilon = 0$): o $R_{\mathrm{rms}}$ parte de 0,486, permanece estável até $t \approx 10$ e sobe até cerca de 0,70 em $t = 40$. A deriva, portanto, não vem da perturbação e não foi investigada aqui. Com $N = 40$ (semente 1), o período medido é 2,94 e $R_{\mathrm{rms}}$ fica entre 0,444 e 0,513 até $t = 40$, sem a perda da pulsação esférica que Lucy (1977) relata para esse $J$.
+
+\begin{figure}[htbp]
+\caption{Raio quadrático médio $R_{\mathrm{rms}}$ da distribuição de partículas ($N = 100$, $h = 0{,}6$, $\epsilon = 0{,}05$, semente 1)}\label{fig:rms}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.9\linewidth,height=6cm,xlabel={$t$},ylabel={$R_{\mathrm{rms}}$},xmin=0,xmax=40,ymin=0.4,ymax=0.7,
+  tick label style={font=\small},label style={font=\small},legend style={at={(0.03,0.97)},anchor=north west,font=\small,draw=none}]
+\addplot[thick,mark=none] coordinates {(0.14,0.5078) (0.41,0.4996) (0.68,0.4884) (0.95,0.4771) (1.21,0.4683) (1.47,0.4637) (1.72,0.4642) (1.98,0.4695) (2.24,0.4785) (2.51,0.4893) (2.77,0.4992) (3.04,0.5060) (3.32,0.5078) (3.60,0.5043) (3.87,0.4966) (4.14,0.4870) (4.40,0.4780) (4.66,0.4715) (4.92,0.4690) (5.18,0.4707) (5.44,0.4763) (5.71,0.4845) (5.97,0.4934) (6.24,0.5010) (6.51,0.5050) (6.78,0.5045) (7.06,0.4995) (7.33,0.4916) (7.59,0.4830) (7.86,0.4759) (8.12,0.4719) (8.38,0.4717) (8.65,0.4754) (8.91,0.4823) (9.18,0.4909) (9.45,0.4992) (9.73,0.5049) (10.01,0.5063) (10.29,0.5031) (10.56,0.4963) (10.83,0.4881) (11.10,0.4805) (11.37,0.4755) (11.63,0.4740) (11.90,0.4764) (12.16,0.4822) (12.42,0.4903) (12.69,0.4989) (12.96,0.5060) (13.24,0.5097) (13.51,0.5092) (13.78,0.5048) (14.05,0.4980) (14.32,0.4906) (14.59,0.4846) (14.85,0.4813) (15.11,0.4815) (15.38,0.4852) (15.64,0.4918) (15.90,0.5000) (16.17,0.5077) (16.44,0.5131) (16.72,0.5146) (16.99,0.5122) (17.26,0.5068) (17.53,0.5001) (17.79,0.4940) (18.06,0.4898) (18.32,0.4885) (18.58,0.4905) (18.85,0.4955) (19.11,0.5026) (19.37,0.5103) (19.64,0.5167) (19.91,0.5203) (20.19,0.5202) (20.46,0.5169) (20.73,0.5114) (20.99,0.5056) (21.26,0.5010) (21.52,0.4988) (21.79,0.4997) (22.05,0.5037) (22.31,0.5102) (22.58,0.5177) (22.85,0.5248) (23.12,0.5299) (23.39,0.5319) (23.66,0.5306) (23.93,0.5266) (24.19,0.5214) (24.45,0.5164) (24.72,0.5131) (24.98,0.5123) (25.23,0.5145) (25.49,0.5196) (25.76,0.5268) (26.02,0.5348) (26.29,0.5421) (26.56,0.5472) (26.83,0.5492) (27.10,0.5481) (27.37,0.5446) (27.64,0.5401) (27.90,0.5360) (28.17,0.5337) (28.43,0.5337) (28.69,0.5365) (28.96,0.5418) (29.22,0.5486) (29.49,0.5560) (29.76,0.5624) (30.03,0.5668) (30.31,0.5686) (30.58,0.5681) (30.85,0.5660) (31.12,0.5635) (31.39,0.5618) (31.66,0.5618) (31.92,0.5637) (32.19,0.5677) (32.45,0.5732) (32.72,0.5794) (32.99,0.5854) (33.25,0.5903) (33.52,0.5935) (33.79,0.5949) (34.06,0.5949) (34.33,0.5941) (34.59,0.5935) (34.85,0.5937) (35.12,0.5954) (35.38,0.5988) (35.64,0.6036) (35.90,0.6094) (36.17,0.6156) (36.44,0.6211) (36.70,0.6255) (36.97,0.6281) (37.24,0.6293) (37.50,0.6294) (37.77,0.6290) (38.03,0.6289) (38.30,0.6297) (38.56,0.6316) (38.82,0.6347) (39.09,0.6390) (39.35,0.6441) (39.62,0.6495) (39.88,0.6547)};
+\addplot[dashed,domain=0:40,samples=2] {0.486};
+\addlegendentry{$R_{\mathrm{rms}}(t)$}
+\addlegendentry{equilíbrio relaxado (0{,}486)}
+\end{axis}
+\end{tikzpicture}
+\fonte{elaborado pelo autor (2026), com o script de validação do repositório.}
+\end{figure}
+
+%--------------------------------------------------------------
+\section{Limitações de 1977 e evolução posterior}\label{sec:evol}
+
+\subsection{Limitações declaradas nos artigos originais}
+Os dois artigos de 1977 tratam suas próprias limitações com franqueza. Gingold e Monaghan (1977) usam poucas partículas ($N$ entre cerca de 40 e 80); a densidade fica dentro de alguns por cento do valor correto, e o período de oscilação, a 10\% do valor de Kopal para $N \approx 40$. A energia varia em $|\delta E/E| \lesssim 0{,}1$. Lucy (1977) observa que o custo cresce com $J^2$ e que o método não é robusto: com $J = 40$, a pulsação esférica se perde, e o raio de suporte não pode diminuir mais depressa que $J^{-1/3}$ sem que o número de vizinhas caia. Lucy (1977) também depende de uma pressão viscosa artificial e de um início calmo para obter resultados utilizáveis.
+
+Há ainda limitações que os artigos não discutem, mas que aparecem na literatura posterior (Seção~\ref{sec:post}): conservação exata de momento, bordas e paredes, incompressibilidade e busca de vizinhos.
+
+\subsection{Desenvolvimentos posteriores}\label{sec:post}
+O Quadro~\ref{q:evolucao} compara o que existia em 1977 com desenvolvimentos posteriores, restritos às fontes confirmadas neste trabalho. Tudo na coluna da direita é posterior a 1977 e não vem dos dois artigos.
+
+\begin{quadro}[htbp]
+\caption{O SPH de 1977 e desenvolvimentos posteriores}\label{q:evolucao}
+\small\singlespacing
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Aspecto & Em 1977 & Desenvolvimento posterior\\
+\midrule
+\emph{Kernel} & Gaussiano (G\&M); polinômio de suporte compacto (Lucy) & A convenção de $h$ varia: Ihmsen et al. (2014) usam um \emph{spline} cúbico com suporte $2h$, ao contrário do raio de suporte $h$ adotado aqui\\
+Força de pressão & Gradiente da densidade estimada, Equações~\eqref{eq:grad} e~\eqref{eq:poli} & Formulações variacionais, derivadas de um lagrangiano, que conservam momento e energia (SPRINGEL, 2010; MONAGHAN, 2005)\\
+Estabilidade numérica & Início calmo e viscosidade artificial & Análise das instabilidades de pareamento e de tração (PRICE, 2012)\\
+Incompressibilidade & Pressão por equação de estado & Solucionadores de pressão para fluidos próximos do incompressível (IHMSEN et al., 2014)\\
+Viscosidade e tensão superficial & Apenas viscosidade artificial (Lucy) & Forças derivadas de Navier-Stokes e tensão superficial, em simulação interativa de até 5\,000 partículas (MÜLLER; CHARYPAR; GROSS, 2003)\\
+Busca de vizinhos & Ausente; somas sobre todos os pares & Tratada como tópico próprio, para milhões de pontos (IHMSEN et al., 2014)\\
+Condições de contorno & Sem paredes; partículas livres & Tratamento de fronteiras e correções do gradiente do \emph{kernel} (KOSCHIER et al., 2019; IHMSEN et al., 2014)\\
+Física adicional & Gravidade e campo magnético (G\&M) & MHD, em SPMHD (PRICE, 2012); sólidos elásticos e fratura (LIBERSKY et al., 1993; MONAGHAN, 2005); multifásico e espuma (IHMSEN et al., 2014)\\
+\bottomrule
+\end{tabularx}
+\fonte{elaborado pelo autor (2026), com base em Gingold e Monaghan (1977), Lucy (1977) e nas fontes citadas em cada linha.}
+\end{quadro}
+
+Três pontos merecem comentário. Primeiro, as revisões de Monaghan (1992, 2005) e Springel (2010) mostram que os esquemas originais não conservavam exatamente momento linear e angular, e que formulações lagrangianas variacionais posteriores corrigiram isso. Segundo, o interesse em simulação interativa surge quando o custo cai: a busca de vizinhos e a restrição de suporte compacto tornam possível algo que o custo $O(N^2)$ de 1977 impedia. Terceiro, a Seção~\ref{sec:impl} usa a formulação de 1977 de propósito, para que cada termo possa ser rastreado até sua fonte.
+
+\begin{figure}[htbp]
+\caption{Marcos citados neste artigo}\label{fig:marcos}
+\centering
+\begin{tikzpicture}[x=0.19cm,y=-0.62cm,font=\small]
+\foreach \a in {1980,1990,2000,2010,2020}{
+  \draw[gray!40] ({\a-1975},-0.2)--({\a-1975},9.2);
+  \node[gray!60!black,font=\footnotesize] at ({\a-1975},-0.7) {\a};}
+\foreach \a/\i/\t in {1977/0/{Gingold e Monaghan; Lucy},1992/1/{Monaghan: revisão},1993/2/{Libersky et al.: sólidos},2003/3/{Müller et al.: gráficos},2005/4/{Monaghan: revisão},2010/5/{Springel: astrofísica},2012/6/{Price: SPMHD},2014/7/{Ihmsen et al.: gráficos},2019/8/{Koschier et al.: tutorial}}{
+  \node[anchor=east] at (-1,\i+0.5) {\t};
+  \draw[gray!40] (-0.8,\i+0.5)--({\a-1975},\i+0.5);
+  \node[diamond,draw,fill=gray!20,inner sep=1.5pt] at ({\a-1975+0.5},\i+0.5) {};
+  \node[anchor=west,font=\footnotesize] at ({\a-1975+1.3},\i+0.5) {\a};}
+\end{tikzpicture}
+\fonte{elaborado pelo autor (2026), com base nas referências citadas.}
+\end{figure}
+
+%--------------------------------------------------------------
+\section{Aplicações além da mecânica dos fluidos}\label{sec:aplic}
+O SPH nasceu em problemas de astrofísica, e o que o tornou útil fora dela foi a mesma propriedade: não depender de malha. Três direções documentadas nas fontes confirmadas merecem registro.
+
+\medskip\noindent\textbf{Sólidos e fratura.} Libersky et al. (1993) apresentam, segundo os autores, a primeira aplicação do SPH a sólidos elástico-plásticos, com o código MAGI e exemplos de nuvens de fragmentos em impacto de hipervelocidade. Como não há malha a emaranhar, grandes deformações e fragmentação são naturais ao método. Monaghan (2005) dedica uma seção à elasticidade e à fratura.
+
+\medskip\noindent\textbf{Computação gráfica e simulação interativa.} Müller, Charypar e Gross (2003) derivam as forças de pressão e viscosidade a partir das equações de Navier-Stokes, incluem tensão superficial e simulam até 5\,000 partículas de forma interativa. Ihmsen et al. (2014) e Koschier et al. (2019) mostram o desdobramento dessa linha: fluidos com milhões de pontos, acoplamento com sólidos, mistura de fases, espuma e corpos rígidos.
+
+\medskip\noindent\textbf{Magnetohidrodinâmica.} O campo magnético já aparece em Gingold e Monaghan (1977), com o fluxo conservado a 2\% no teste reportado. Price (2012) trata a SPMHD de forma sistemática e discute as instabilidades de pareamento e de tração.
+
+Nenhuma dessas aplicações faz uso direto das Equações~\eqref{eq:poli}--\eqref{eq:grav} do artigo; o que elas herdam é a Equação~\eqref{eq:rhoN}, isto é, a ideia de uma grandeza de campo estimada por somas ponderadas sobre partículas.
+
+%--------------------------------------------------------------
+\section{Considerações finais}\label{sec:final}
+Este artigo reconstruiu o SPH a partir dos dois trabalhos de 1977. A ideia central é compacta: a densidade é um estimador de Monte Carlo sobre posições de partículas (Equação~\ref{eq:rhoN}), e suas derivadas atuam sobre o \emph{kernel} (Equação~\ref{eq:grad}), de onde saem as forças. Dessa ideia decorrem o algoritmo didático da Seção~\ref{sec:algoritmo}, o exemplo de três partículas e as limitações de custo $O(N^2)$ e de robustez declaradas pelos próprios autores.
+
+A comparação com a literatura posterior (Quadro~\ref{q:evolucao}) separa o que era ideia fundadora do que foi acrescentado depois: formulações variacionais, busca de vizinhos, tratamento de fronteiras, incompressibilidade e novas físicas. Para estudantes de engenharia de computação, o caso mostra como uma escolha algorítmica, no caso a soma sobre todos os pares, define o limite prático de uma ideia física.
+
+O caso de validação da Seção~\ref{sec:impl} reproduz o período de pulsação de Lucy (1977) com 1,6\% de diferença, mas mostra uma deriva lenta do raio médio, cuja causa não foi investigada. Trabalhos futuros incluem investigar essa deriva, usar a busca de vizinhos por células no caso 3D, adotar uma formulação simétrica da força de pressão e incluir a autogravitação na página interativa.
+
+%--------------------------------------------------------------
+\section*{Referências}
+\begingroup\singlespacing\raggedright\setlength{\parskip}{8pt}\noindent
+GINGOLD, R. A.; MONAGHAN, J. J. Smoothed particle hydrodynamics: theory and application to non-spherical stars. \textbf{Monthly Notices of the Royal Astronomical Society}, v. 181, n. 3, p. 375-389, 1977. DOI: 10.1093/mnras/181.3.375.
+
+IHMSEN, M.; ORTHMANN, J.; SOLENTHALER, B.; KOLB, A.; TESCHNER, M. SPH fluids in computer graphics. In: EUROGRAPHICS 2014 - STATE OF THE ART REPORTS, 2014. \textbf{Anais} [...]. Eurographics Association, 2014. p. 21-42. DOI: 10.2312/egst.20141034.
+
+KOSCHIER, D.; BENDER, J.; SOLENTHALER, B.; TESCHNER, M. Smoothed particle hydrodynamics techniques for the physics based simulation of fluids and solids. In: EUROGRAPHICS 2019 - TUTORIALS, 2019. \textbf{Anais} [...]. Eurographics Association, 2019. DOI: 10.2312/egt.20191035.
+
+LIBERSKY, L. D.; PETSCHEK, A. G.; CARNEY, T. C.; HIPP, J. R.; ALLAHDADI, F. A. High strain Lagrangian hydrodynamics: a three-dimensional SPH code for dynamic material response. \textbf{Journal of Computational Physics}, v. 109, n. 1, p. 67-75, 1993.
+
+LUCY, L. B. A numerical approach to the testing of the fission hypothesis. \textbf{The Astronomical Journal}, v. 82, n. 12, p. 1013-1024, 1977. DOI: 10.1086/112164.
+
+MONAGHAN, J. J. Smoothed particle hydrodynamics. \textbf{Annual Review of Astronomy and Astrophysics}, v. 30, p. 543-574, 1992. DOI: 10.1146/annurev.aa.30.090192.002551.
+
+MONAGHAN, J. J. Smoothed particle hydrodynamics. \textbf{Reports on Progress in Physics}, v. 68, n. 8, p. 1703-1759, 2005. DOI: 10.1088/0034-4885/68/8/R01.
+
+MÜLLER, M.; CHARYPAR, D.; GROSS, M. Particle-based fluid simulation for interactive applications. In: ACM SIGGRAPH/EUROGRAPHICS SYMPOSIUM ON COMPUTER ANIMATION, 2003, San Diego. \textbf{Anais} [...]. Eurographics Association, 2003. p. 154-159. DOI: 10.2312/SCA03/154-159.
+
+PRICE, D. J. Smoothed particle hydrodynamics and magnetohydrodynamics. \textbf{Journal of Computational Physics}, v. 231, n. 3, p. 759-794, 2012.
+
+SPRINGEL, V. Smoothed particle hydrodynamics in astrophysics. \textbf{Annual Review of Astronomy and Astrophysics}, v. 48, p. 391-430, 2010. DOI: 10.1146/annurev-astro-081309-130914.
+
+STUMM, R. O. \textbf{SPH-Interative-Simulation}: simulação interativa de SPH e script de validação. [\emph{S. l.}]: GitHub, 2026. Disponível em: \url{https://github.com/rick-os/SPH-Interative-Simulation}. Acesso em: 7 dez. 2026.
+
+STUMM, R. O. \textbf{Simulação interativa de SPH}. [\emph{S. l.}]: GitHub Pages, 2026. Disponível em: \url{https://rick-os.github.io/SPH-Interative-Simulation/}. Acesso em: 7 dez. 2026.
+\endgroup
+
+\end{document}
