@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulação interativa de SPH</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Simulação interativa de SPH</h1>
+    <p>Gás em 2D, calculado no seu navegador pelo esquema adiabático de Lucy (1977). Ajuste os parâmetros e arraste o mouse sobre as partículas para empurrá-las (Shift para atrair).</p>
+  </header>
+
+  <main>
+    <section class="stage">
+      <div class="canvas-wrap"><canvas id="canvas" aria-label="Partículas do gás"></canvas></div>
+      <div class="bar">
+        <button id="btn-play" type="button">Pausar</button>
+        <button id="btn-step" type="button">Um passo</button>
+        <button id="btn-reset" type="button">Reiniciar</button>
+        <label class="inline">Cor por
+          <select id="color-mode">
+            <option value="speed">velocidade</option>
+            <option value="rho">densidade</option>
+            <option value="P">pressão</option>
+            <option value="S">entropia S</option>
+          </select>
+        </label>
+        <span id="legend" class="legend"></span>
+      </div>
+      <dl id="stats" class="stats"></dl>
+    </section>
+
+    <aside class="panel">
+      <div class="field">
+        <label for="preset">Cenário</label>
+        <select id="preset"></select>
+        <p id="preset-desc" class="hint"></p>
+      </div>
+      <div id="controls"></div>
+    </aside>
+  </main>
+
+  <details class="about">
+    <summary>O que a simulação calcula</summary>
+    <p>A cada passo, para cada partícula <i>j</i>, a densidade é uma soma sobre as vizinhas dentro do raio de suporte <i>h</i>:</p>
+    <p class="eq">ρ<sub>j</sub> = m Σ<sub>k</sub> W(|r<sub>j</sub> − r<sub>k</sub>|, h)</p>
+    <p>O gradiente age só sobre o kernel de Lucy, W ∝ (1+3z)(1−z)³ com z = r/h. A pressão sai da entropia carregada por cada partícula, P = ρ<sup>γ</sup> e<sup>(γ−1)S</sup>, e a aceleração é −∇P/ρ mais a gravidade. O passo de tempo segue Δt = α h / máx c<sub>s</sub>, e a integração é leapfrog. O botão <i>Um passo</i> avança exatamente uma iteração do Algoritmo 1 do artigo.</p>
+    <p><b>Fora dos artigos de 1977</b> (técnicas posteriores, marcadas no código com <code>[POST-1977]</code>): busca de vizinhos por grade, paredes por partículas-fantasma espelhadas e viscosidade artificial par-a-par. Desligar a grade mostra o custo O(N²) do esquema original, no contador de pares testados.</p>
+    <p class="hint">Referências: Gingold, R. A.; Monaghan, J. J. <i>MNRAS</i> 181, 375–389, 1977. Lucy, L. B. <i>The Astronomical Journal</i> 82, 1013–1024, 1977.</p>
+  </details>
+
+  <script src="src/sph.js"></script>
+  <script src="src/presets.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
