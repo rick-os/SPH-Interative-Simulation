@@ -70,7 +70,7 @@ O teste 2 de `test/test.mjs` roda o exemplo de três partículas da Seção 4.3 
 Está marcado no código com `[POST-1977]`:
 - busca de vizinhos por grade (o artigo, Seção 4.4, observa que ela não aparece nos trabalhos de 1977);
 - paredes por partículas-fantasma espelhadas;
-- viscosidade artificial par-a-par, no lugar da Eq. (13) de Lucy. A forma de Lucy exige ∇·u, e a forma par-a-par é a usual na literatura posterior. **Verifique a fonte antes de citá-la no artigo.**
+- viscosidade artificial par-a-par, no lugar da Eq. (13) de Lucy. A forma de Lucy exige ∇·u, e a forma par-a-par é a usual na literatura posterior.
 
 ## Limitações conhecidas
 
@@ -78,10 +78,3 @@ Está marcado no código com `[POST-1977]`:
 - **Energia:** a força −∇P/ρ não vem de um lagrangiano, então a energia não se conserva exatamente. Com viscosidade 0 e nuvem densa, o teste mostra variação menor que 0,1% em t = 0,06. Com a viscosidade ligada, parte da energia vira calor que o código não contabiliza. Isso ilustra o ponto da Seção 6 do artigo sobre os esquemas originais.
 - **Nuvem rarefeita:** quando o espaçamento passa de h, o estimador de densidade degenera (poucas vizinhas), como Lucy relata para poucas partículas.
 - **Passo único do mouse:** a força é aplicada por passo, então depende do valor de Δt escolhido.
-
-## Próximos passos
-
-1. Revisar parâmetros e cores com você olhando a página rodando.
-2. Gravar o vídeo da Parte III (até 2 min) a partir da própria página.
-3. Escrever a implementação de validação (3D, autogravitante) como script à parte, citando o repositório no artigo.
-4. Criar o repositório Git e preencher `[A PREENCHER]` na Seção 5 do artigo.
